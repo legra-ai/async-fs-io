@@ -105,6 +105,7 @@ async fn async_file_supports_explicit_options_and_async_seek() {
         .open(&path)
         .await
         .unwrap();
+    assert_eq!(file.path(), Some(path.as_path()));
     file.write_all(b"abc").await.unwrap();
     AsyncSeekExt::rewind(&mut file).await.unwrap();
     let mut bytes = [0; 3];
@@ -140,5 +141,66 @@ async fn filesystem_primitives_preserve_metadata_and_strict_removal() {
     async_fs_io::remove_dir_all_if_exists(&missing)
         .await
         .unwrap();
+    root.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn anonymous_spools_round_trip_without_leaving_a_named_file() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let mut file = async_fs_io::AsyncFile::anonymous(root.path())
+        .await
+        .unwrap();
+    assert!(file.path().is_none());
+    file.write_all(b"spooled RDF").await.unwrap();
+    file.flush().await.unwrap();
+    file.seek(std::io::SeekFrom::Start(0)).await.unwrap();
+    let mut bytes = [0; 11];
+    file.read_exact(&mut bytes).await.unwrap();
+    assert_eq!(&bytes, b"spooled RDF");
+    drop(file);
+    let mut entries = async_fs_io::DirectoryReader::open(root.path())
+        .await
+        .unwrap();
+    assert!(entries.next().await.unwrap().is_none());
+    root.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn anonymous_spool_errors_identify_the_directory_without_inventing_a_path() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let missing = root.path().join("missing");
+    let error = async_fs_io::AsyncFile::anonymous(&missing)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::NotFound));
+    assert!(error.raw_os_error().is_some());
+    match error {
+        async_fs_io::FsError::AnonymousIo { directory, .. } => assert_eq!(directory, missing),
+        other => panic!("expected anonymous file error: {other}"),
+    }
+    root.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancelling_a_spool_consumer_does_not_leave_a_temporary_file() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let directory = root.path().to_owned();
+    let (ready, created) = tokio::sync::oneshot::channel();
+    let consumer = tokio::spawn(async move {
+        let mut file = async_fs_io::AsyncFile::anonymous(directory).await.unwrap();
+        file.write_all(b"partial download").await.unwrap();
+        file.flush().await.unwrap();
+        ready.send(()).unwrap();
+        std::future::pending::<()>().await;
+        drop(file);
+    });
+    created.await.unwrap();
+    consumer.abort();
+    assert!(consumer.await.unwrap_err().is_cancelled());
+    let mut entries = async_fs_io::DirectoryReader::open(root.path())
+        .await
+        .unwrap();
+    assert!(entries.next().await.unwrap().is_none());
     root.remove().await.unwrap();
 }

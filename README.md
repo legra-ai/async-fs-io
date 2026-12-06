@@ -71,6 +71,20 @@ The shared CI pipeline validates packaged tests on Linux, macOS and
 Windows, then publishes only the exact tested revision. See
 `.github/PUBLISH.md` for the single release path.
 
+## Anonymous spools
+
+Use `AsyncFile::anonymous(directory).await` for downloads and parser spools
+that need streaming reads, writes, and rewinding. Creation runs on a blocking
+worker through `tempfile`'s platform-specific anonymous-file primitive. The OS
+removes the file when its final handle closes, including when a consumer task
+is cancelled. This avoids relying on an async cleanup future to run after
+cancellation.
+
+An anonymous handle has no application pathname: `AsyncFile::path()` returns
+`None`. Named handles return `Some(path)`. Errors retain the anonymous file's
+creation directory and original I/O source, rather than inventing a filename.
+OS error-code classification also traverses nested I/O error context.
+
 ## Handling filesystem errors
 
 `FsError::Io` retains the original `std::io::Error`, the operation, and the

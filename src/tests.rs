@@ -181,3 +181,15 @@ async fn missing_file_preserves_the_operating_system_error() {
     assert!(source.unwrap().raw_os_error().is_some());
     root.remove().await.unwrap();
 }
+
+#[test]
+fn contextual_io_errors_preserve_the_original_os_code() {
+    let original = std::io::Error::from_raw_os_error(2);
+    let wrapped = std::io::Error::new(original.kind(), original);
+    let error = FsError::io(
+        crate::Operation::Open,
+        std::path::Path::new("missing"),
+        wrapped,
+    );
+    assert_eq!(error.raw_os_error(), Some(2));
+}

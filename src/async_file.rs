@@ -21,6 +21,7 @@ use tokio::io::{
     ReadBuf,
 };
 
+use crate::location::FileLocation;
 use crate::{
     FsError,
     Operation,
@@ -30,12 +31,35 @@ use crate::{
 /// are all asynchronous.
 pub struct AsyncFile {
     inner: tokio::fs::File,
-    path: PathBuf,
+    location: FileLocation,
 }
 
 impl AsyncFile {
     pub(crate) fn from_inner(inner: tokio::fs::File, path: PathBuf) -> Self {
-        Self { inner, path }
+        Self {
+            inner,
+            location: FileLocation::Named(path),
+        }
+    }
+
+    /// Create a readable, writable anonymous spool in an existing directory.
+    ///
+    /// Creation runs on a blocking worker using the platform's anonymous
+    /// temporary-file primitive. The OS removes the file when its last handle
+    /// closes, including when an awaiting task is cancelled. No async cleanup
+    /// future or named-file destructor is required. See
+    /// [`tempfile::tempfile_in`].
+    pub async fn anonymous(directory: impl AsRef<Path>) -> Result<Self, FsError> {
+        let directory = directory.as_ref().to_owned();
+        let location = FileLocation::Anonymous(directory.clone());
+        let file = tokio::task::spawn_blocking(move || tempfile::tempfile_in(directory))
+            .await
+            .map_err(|error| location.error(Operation::Open, std::io::Error::other(error)))?
+            .map_err(|error| location.error(Operation::Open, error))?;
+        Ok(Self {
+            inner: tokio::fs::File::from_std(file),
+            location,
+        })
     }
 
     /// Open an existing file for reading.
@@ -44,14 +68,14 @@ impl AsyncFile {
         let inner = tokio::fs::File::open(&path)
             .await
             .map_err(|error| FsError::io(Operation::Read, &path, error))?;
-        Ok(Self { inner, path })
+        Ok(Self::from_inner(inner, path))
     }
 
     /// Open an existing file, returning `None` when it does not exist.
     pub async fn open_if_exists(path: impl AsRef<Path>) -> Result<Option<Self>, FsError> {
         let path = path.as_ref().to_owned();
         match tokio::fs::File::open(&path).await {
-            Ok(inner) => Ok(Some(Self { inner, path })),
+            Ok(inner) => Ok(Some(Self::from_inner(inner, path))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(FsError::io(Operation::Read, &path, error)),
         }
@@ -63,7 +87,7 @@ impl AsyncFile {
         let inner = tokio::fs::File::create(&path)
             .await
             .map_err(|error| FsError::io(Operation::Write, &path, error))?;
-        Ok(Self { inner, path })
+        Ok(Self::from_inner(inner, path))
     }
 
     /// Create a new file, failing if it already exists.
@@ -75,7 +99,7 @@ impl AsyncFile {
             .open(&path)
             .await
             .map_err(|error| FsError::io(Operation::Write, &path, error))?;
-        Ok(Self { inner, path })
+        Ok(Self::from_inner(inner, path))
     }
 
     /// Open a file for appending, creating it when needed.
@@ -88,7 +112,7 @@ impl AsyncFile {
             .open(&path)
             .await
             .map_err(|error| FsError::io(Operation::Write, &path, error))?;
-        Ok(Self { inner, path })
+        Ok(Self::from_inner(inner, path))
     }
 
     /// Open a file for writing and position it at its current end.
@@ -106,7 +130,7 @@ impl AsyncFile {
             .seek(SeekFrom::End(0))
             .await
             .map_err(|error| FsError::io(Operation::Write, &path, error))?;
-        Ok(Self { inner, path })
+        Ok(Self::from_inner(inner, path))
     }
 
     /// Read exactly the requested number of bytes.
@@ -115,7 +139,7 @@ impl AsyncFile {
             .read_exact(buffer)
             .await
             .map(|_| ())
-            .map_err(|error| FsError::io(Operation::Read, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Read, error))
     }
 
     /// Write all bytes in `buffer`.
@@ -123,7 +147,7 @@ impl AsyncFile {
         self.inner
             .write_all(buffer)
             .await
-            .map_err(|error| FsError::io(Operation::Write, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Write, error))
     }
 
     /// Flush buffered bytes to the operating system.
@@ -131,7 +155,7 @@ impl AsyncFile {
         self.inner
             .flush()
             .await
-            .map_err(|error| FsError::io(Operation::Write, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Write, error))
     }
 
     /// Flush file contents and metadata to stable storage.
@@ -139,7 +163,7 @@ impl AsyncFile {
         self.inner
             .sync_all()
             .await
-            .map_err(|error| FsError::io(Operation::Write, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Write, error))
     }
 
     /// Flush file contents to stable storage using the platform's data-sync
@@ -148,7 +172,7 @@ impl AsyncFile {
         self.inner
             .sync_data()
             .await
-            .map_err(|error| FsError::io(Operation::Write, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Write, error))
     }
 
     /// Seek to a position and return the new offset.
@@ -156,7 +180,7 @@ impl AsyncFile {
         self.inner
             .seek(position)
             .await
-            .map_err(|error| FsError::io(Operation::Read, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Read, error))
     }
 
     /// Return the current stream position.
@@ -169,7 +193,7 @@ impl AsyncFile {
         self.inner
             .metadata()
             .await
-            .map_err(|error| FsError::io(Operation::Read, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Read, error))
     }
 
     /// Change the file length.
@@ -177,13 +201,13 @@ impl AsyncFile {
         self.inner
             .set_len(length)
             .await
-            .map_err(|error| FsError::io(Operation::Write, &self.path, error))
+            .map_err(|error| self.location.error(Operation::Write, error))
     }
 
-    /// Return the path used to open this file.
+    /// Return the pathname for a named handle, or `None` for an anonymous file.
     #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn path(&self) -> Option<&Path> {
+        self.location.path()
     }
 }
 

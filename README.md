@@ -93,3 +93,10 @@ captured attributes does not perform filesystem I/O. `copy` preserves OS copy
 semantics, including source permissions, without whole-file buffering.
 `remove_dir_all` reports a missing directory as an error; use
 `remove_dir_all_if_exists` when idempotent cleanup is explicitly intended.
+
+## Alpha release policy
+
+This project is in alpha. Every release increments only the patch number,
+including features and breaking changes. Conventional commits still identify
+breaking changes accurately; those markers do not authorize minor or major
+version increments.

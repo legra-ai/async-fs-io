@@ -5,6 +5,8 @@ use std::path::Path;
 /// The filesystem operation that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    /// Opening a file with explicit read/write and creation flags.
+    Open,
     /// Reading file contents or metadata.
     Read,
     /// Writing, renaming, or removing file contents.
@@ -22,6 +24,7 @@ impl Operation {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Open => "open",
             Self::Read => "read",
             Self::Write => "write",
             Self::Directory => "directory",
@@ -34,37 +37,25 @@ impl Operation {
 /// Error from an asynchronous filesystem operation.
 #[derive(Debug, thiserror::Error)]
 pub enum FsError {
-    /// A file read operation failed.
-    #[error("file read error: {path}: {detail}")]
-    Read {
+    /// An operating-system error, retaining its kind, code and original source.
+    #[error("{operation:?} error: {path}: {source}")]
+    Io {
+        /// The failed operation.
+        operation: Operation,
         /// The path involved in the failed operation.
-        path: String,
-        /// Human-readable operating-system detail.
-        detail: String,
+        path: std::path::PathBuf,
+        /// Original operating-system error.
+        #[source]
+        source: std::io::Error,
     },
-    /// A file write operation failed.
-    #[error("file write error: {path}: {detail}")]
-    Write {
-        /// The path involved in the failed operation.
-        path: String,
-        /// Human-readable operating-system detail.
-        detail: String,
-    },
-    /// A directory operation failed.
-    #[error("directory error: {path}: {detail}")]
-    Directory {
-        /// The directory involved in the failed operation.
-        path: String,
-        /// Human-readable operating-system detail.
-        detail: String,
-    },
-    /// A filesystem lock operation failed.
-    #[error("lock error: {path}: {detail}")]
-    Lock {
-        /// The lock path involved in the failed operation.
-        path: String,
-        /// Human-readable operating-system detail.
-        detail: String,
+    /// Both an operation and its cleanup failed.
+    #[error("{primary}; cleanup failed: {cleanup}")]
+    Cleanup {
+        /// Original operation failure.
+        #[source]
+        primary: Box<FsError>,
+        /// Cleanup failure, retained separately from the primary error.
+        cleanup: Box<FsError>,
     },
     /// A path could not be resolved before filesystem I/O began.
     #[error("path resolution error: {0}")]
@@ -75,17 +66,33 @@ pub enum FsError {
 }
 
 impl FsError {
-    /// Construct an error with the appropriate operation and path context.
+    /// Construct an error without discarding the original OS error.
     #[must_use]
-    pub fn io(operation: Operation, path: &Path, detail: impl std::fmt::Display) -> Self {
-        let path = path.display().to_string();
-        let detail = detail.to_string();
-        match operation {
-            Operation::Read => Self::Read { path, detail },
-            Operation::Write => Self::Write { path, detail },
-            Operation::Directory => Self::Directory { path, detail },
-            Operation::Lock => Self::Lock { path, detail },
-            Operation::PathResolution => Self::PathResolution(detail),
+    pub fn io(operation: Operation, path: &Path, source: std::io::Error) -> Self {
+        Self::Io {
+            operation,
+            path: path.to_owned(),
+            source,
+        }
+    }
+
+    /// Return the primary operating-system error kind, if present.
+    #[must_use]
+    pub fn kind(&self) -> Option<std::io::ErrorKind> {
+        match self {
+            Self::Io { source, .. } => Some(source.kind()),
+            Self::Cleanup { primary, .. } => primary.kind(),
+            _ => None,
+        }
+    }
+
+    /// Return the primary platform error code, if present.
+    #[must_use]
+    pub fn raw_os_error(&self) -> Option<i32> {
+        match self {
+            Self::Io { source, .. } => source.raw_os_error(),
+            Self::Cleanup { primary, .. } => primary.raw_os_error(),
+            _ => None,
         }
     }
 }

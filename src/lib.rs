@@ -8,6 +8,7 @@ mod directory;
 mod error;
 mod file;
 mod lock;
+mod open_options;
 mod temp;
 
 pub use async_file::AsyncFile;
@@ -20,16 +21,19 @@ pub use directory::{
     DirectoryEntry,
     DirectoryEntryKind,
     DirectoryReader,
+    create_dir,
     ensure_dir,
+    remove_dir,
     remove_dir_all,
+    remove_dir_all_if_exists,
 };
 pub use error::{
     FsError,
     Operation,
 };
 pub use file::{
-    FileMetadata,
     canonicalize,
+    copy,
     metadata,
     read_bounded,
     read_string_bounded,
@@ -46,6 +50,7 @@ pub use lock::{
     ExclusiveLock,
     acquire_exclusive_lock,
 };
+pub use open_options::OpenOptions;
 pub use temp::{
     TempDir,
     TempFile,

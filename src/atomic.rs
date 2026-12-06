@@ -55,9 +55,9 @@ where
             // Drop and a cleanup failure must remain visible to the caller.
             match tokio::fs::remove_file(&temporary).await {
                 Ok(()) => Err(primary),
-                Err(cleanup) => Err(FsError::Write {
-                    path: temporary.display().to_string(),
-                    detail: format!("{primary}; temporary-file cleanup failed: {cleanup}"),
+                Err(cleanup) => Err(FsError::Cleanup {
+                    primary: Box::new(primary),
+                    cleanup: Box::new(FsError::io(Operation::Write, &temporary, cleanup)),
                 }),
             }
         }

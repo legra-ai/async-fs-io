@@ -137,7 +137,13 @@ async fn canonicalize_and_set_permissions_use_async_filesystem_boundary() {
 async fn removing_a_missing_file_is_an_error() {
     let root = test_root().await;
     let result = remove_file(root.path().join("missing.txt")).await;
-    assert!(matches!(result, Err(FsError::Write { .. })));
+    assert!(matches!(
+        result,
+        Err(FsError::Io {
+            operation: crate::Operation::Write,
+            ..
+        })
+    ));
     root.remove().await.expect("remove test root");
 }
 
@@ -156,4 +162,22 @@ async fn temporary_directory_cleanup_is_explicitly_async() {
             .is_none()
     );
     root.remove().await.expect("remove test root");
+}
+
+#[tokio::test]
+async fn missing_file_preserves_the_operating_system_error() {
+    use std::error::Error;
+    let root = test_root().await;
+    let error = read_bounded(root.path().join("missing"), 16)
+        .await
+        .unwrap_err();
+    let source = error
+        .source()
+        .and_then(|source| source.downcast_ref::<std::io::Error>());
+    assert_eq!(
+        source.map(std::io::Error::kind),
+        Some(std::io::ErrorKind::NotFound)
+    );
+    assert!(source.unwrap().raw_os_error().is_some());
+    root.remove().await.unwrap();
 }

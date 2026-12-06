@@ -120,11 +120,35 @@ pub async fn ensure_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
 }
 
 /// Remove a directory tree if it exists.
-pub async fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), FsError> {
+pub async fn remove_dir_all_if_exists(path: impl AsRef<Path>) -> Result<(), FsError> {
     let path = path.as_ref();
     match tokio::fs::remove_dir_all(path).await {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(FsError::io(Operation::Directory, path, error)),
     }
+}
+
+/// Create exactly one directory, rejecting an existing path or missing parent.
+pub async fn create_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::create_dir(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
+}
+
+/// Remove an empty directory, reporting a missing or nonempty directory.
+pub async fn remove_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::remove_dir(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
+}
+
+/// Remove a directory tree, reporting missing paths and other OS errors.
+pub async fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::remove_dir_all(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
 }

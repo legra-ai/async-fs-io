@@ -14,6 +14,7 @@ use std::task::{
 use tokio::io::{
     AsyncRead,
     AsyncReadExt,
+    AsyncSeek,
     AsyncSeekExt,
     AsyncWrite,
     AsyncWriteExt,
@@ -33,6 +34,10 @@ pub struct AsyncFile {
 }
 
 impl AsyncFile {
+    pub(crate) fn from_inner(inner: tokio::fs::File, path: PathBuf) -> Self {
+        Self { inner, path }
+    }
+
     /// Open an existing file for reading.
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, FsError> {
         let path = path.as_ref().to_owned();
@@ -213,5 +218,18 @@ impl AsyncWrite for AsyncFile {
         context: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
         Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
+
+impl AsyncSeek for AsyncFile {
+    fn start_seek(mut self: Pin<&mut Self>, position: SeekFrom) -> std::io::Result<()> {
+        Pin::new(&mut self.inner).start_seek(position)
+    }
+
+    fn poll_complete(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<std::io::Result<u64>> {
+        Pin::new(&mut self.inner).poll_complete(context)
     }
 }

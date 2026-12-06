@@ -68,7 +68,7 @@ pub async fn read_string_bounded(
         FsError::io(
             Operation::Read,
             path,
-            format!("file is not valid UTF-8: {error}"),
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error),
         )
     })
 }
@@ -99,9 +99,13 @@ pub async fn read_string_bounded_if_exists(
             max_bytes
         )));
     }
-    String::from_utf8(output)
-        .map(Some)
-        .map_err(|error| FsError::io(Operation::Read, path, error))
+    String::from_utf8(output).map(Some).map_err(|error| {
+        FsError::io(
+            Operation::Read,
+            path,
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+        )
+    })
 }
 
 /// Return metadata through the async filesystem boundary.
@@ -175,11 +179,7 @@ pub async fn remove_file(path: impl AsRef<Path>) -> Result<(), FsError> {
 pub async fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<(), FsError> {
     let from = from.as_ref();
     let to = to.as_ref();
-    tokio::fs::rename(from, to).await.map_err(|error| {
-        FsError::io(
-            Operation::Write,
-            to,
-            format!("from {}: {error}", from.display()),
-        )
-    })
+    tokio::fs::rename(from, to)
+        .await
+        .map_err(|error| FsError::io(Operation::Write, to, error))
 }

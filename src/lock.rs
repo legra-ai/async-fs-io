@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use crate::FsError;
+use crate::{
+    FsError,
+    Operation,
+};
 
 /// An acquired non-blocking exclusive advisory lock.
 ///
@@ -24,23 +27,14 @@ pub async fn acquire_exclusive_lock(path: impl AsRef<Path>) -> Result<ExclusiveL
     let task_path = path.clone();
     tokio::task::spawn_blocking(move || acquire_blocking(&task_path))
         .await
-        .map_err(|error| FsError::Lock {
-            path: path.display().to_string(),
-            detail: format!("lock task failed: {error}"),
-        })?
+        .map_err(|error| FsError::io(Operation::Lock, &path, std::io::Error::other(error)))?
 }
 
 fn acquire_blocking(path: &Path) -> Result<ExclusiveLock, FsError> {
-    let file = open_lock_file(path).map_err(|error| FsError::Lock {
-        path: path.display().to_string(),
-        detail: format!("failed to open lock file: {error}"),
-    })?;
-
+    let file = open_lock_file(path).map_err(|error| FsError::io(Operation::Lock, path, error))?;
     ensure_lock_file_permissions(path);
-    fs2::FileExt::try_lock_exclusive(&file).map_err(|error| FsError::Lock {
-        path: path.display().to_string(),
-        detail: format!("already held by another process: {error}"),
-    })?;
+    fs2::FileExt::try_lock_exclusive(&file)
+        .map_err(|error| FsError::io(Operation::Lock, path, error))?;
     Ok(ExclusiveLock { _file: file })
 }
 

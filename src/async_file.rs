@@ -35,6 +35,32 @@ pub struct AsyncFile {
 }
 
 impl AsyncFile {
+    /// Consume this handle in one blocking job for a synchronous native
+    /// library.
+    ///
+    /// Pending async operations finish before the job starts. The callback
+    /// borrows a native file view; neither it nor the raw OS handle can escape.
+    /// All callback I/O executes directly in this job, so a runtime with one
+    /// blocking worker cannot deadlock waiting for nested filesystem jobs.
+    /// Cancellation does not interrupt an already running native callback.
+    pub async fn with_blocking_io<T, E>(
+        self,
+        operation: impl FnOnce(&mut crate::BlockingFile) -> Result<T, E> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<FsError> + Send + 'static,
+    {
+        let inner = self.inner.into_std().await;
+        let location = self.location;
+        tokio::task::spawn_blocking(move || {
+            let mut file = crate::BlockingFile { inner, location };
+            operation(&mut file)
+        })
+        .await
+        .map_err(|source| E::from(FsError::BlockingTask { source }))?
+    }
+
     pub(crate) fn from_inner(inner: tokio::fs::File, path: PathBuf) -> Self {
         Self {
             inner,

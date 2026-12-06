@@ -114,3 +114,13 @@ This project is in alpha. Every release increments only the patch number,
 including features and breaking changes. Conventional commits still identify
 breaking changes accurately; those markers do not authorize minor or major
 version increments.
+
+### Synchronous native libraries
+
+Use `AsyncFile::with_blocking_io` when a native parser or serializer requires
+`std::io::Read`, `Write`, or `Seek`. The callback borrows an SDK-owned
+`BlockingFile` in one blocking job. File operations run directly in that job;
+they do not enqueue nested Tokio filesystem jobs that could exhaust the pool.
+The callback may call `sync_all` before returning. Its borrowed handle cannot
+escape. Cancellation does not stop a callback that is already running, and a
+callback panic returns `FsError::BlockingTask`.

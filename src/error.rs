@@ -48,6 +48,18 @@ pub enum FsError {
         #[source]
         source: std::io::Error,
     },
+    /// An anonymous file operation failed; the handle has no published
+    /// pathname.
+    #[error("anonymous file {operation:?} error in {directory}: {source}")]
+    AnonymousIo {
+        /// The failed operation.
+        operation: Operation,
+        /// Directory in which the anonymous file was created or requested.
+        directory: std::path::PathBuf,
+        /// Original I/O error and any context supplied by the platform backend.
+        #[source]
+        source: std::io::Error,
+    },
     /// Both an operation and its cleanup failed.
     #[error("{primary}; cleanup failed: {cleanup}")]
     Cleanup {
@@ -80,7 +92,7 @@ impl FsError {
     #[must_use]
     pub fn kind(&self) -> Option<std::io::ErrorKind> {
         match self {
-            Self::Io { source, .. } => Some(source.kind()),
+            Self::Io { source, .. } | Self::AnonymousIo { source, .. } => Some(source.kind()),
             Self::Cleanup { primary, .. } => primary.kind(),
             _ => None,
         }
@@ -90,9 +102,24 @@ impl FsError {
     #[must_use]
     pub fn raw_os_error(&self) -> Option<i32> {
         match self {
-            Self::Io { source, .. } => source.raw_os_error(),
+            Self::Io { source, .. } | Self::AnonymousIo { source, .. } => Self::io_os_code(source),
             Self::Cleanup { primary, .. } => primary.raw_os_error(),
             _ => None,
+        }
+    }
+    fn io_os_code(source: &std::io::Error) -> Option<i32> {
+        let mut current: &(dyn std::error::Error + 'static) = source;
+        loop {
+            if let Some(io) = current.downcast_ref::<std::io::Error>() {
+                if let Some(code) = io.raw_os_error() {
+                    return Some(code);
+                }
+                if let Some(inner) = io.get_ref() {
+                    current = inner;
+                    continue;
+                }
+            }
+            current = current.source()?;
         }
     }
 }

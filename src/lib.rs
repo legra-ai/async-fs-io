@@ -7,6 +7,7 @@ mod atomic;
 mod directory;
 mod error;
 mod file;
+mod location;
 mod lock;
 mod open_options;
 mod temp;

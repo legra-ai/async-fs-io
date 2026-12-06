@@ -5,6 +5,8 @@ use std::path::Path;
 /// The filesystem operation that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    /// Opening a file with explicit read/write and creation flags.
+    Open,
     /// Reading file contents or metadata.
     Read,
     /// Writing, renaming, or removing file contents.
@@ -22,6 +24,7 @@ impl Operation {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Open => "open",
             Self::Read => "read",
             Self::Write => "write",
             Self::Directory => "directory",

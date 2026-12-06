@@ -128,3 +128,19 @@ pub async fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), FsError> {
         Err(error) => Err(FsError::io(Operation::Directory, path, error)),
     }
 }
+
+/// Create exactly one directory, rejecting an existing path or missing parent.
+pub async fn create_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::create_dir(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
+}
+
+/// Remove an empty directory, reporting a missing or nonempty directory.
+pub async fn remove_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::remove_dir(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
+}

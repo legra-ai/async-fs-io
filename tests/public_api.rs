@@ -76,3 +76,50 @@ async fn atomic_rename_failure_retains_its_error_after_cleanup() {
     }
     root.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn exclusive_directory_creation_reports_collisions() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let child = root.path().join("child");
+    async_fs_io::create_dir(&child).await.unwrap();
+    let error = async_fs_io::create_dir(&child).await.unwrap_err();
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::AlreadyExists));
+    async_fs_io::remove_dir(&child).await.unwrap();
+    let error = async_fs_io::remove_dir(&child).await.unwrap_err();
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::NotFound));
+    root.remove().await.unwrap();
+}
+
+#[tokio::test]
+async fn async_file_supports_explicit_options_and_async_seek() {
+    use tokio::io::{
+        AsyncReadExt,
+        AsyncSeekExt,
+    };
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let path = root.path().join("data");
+    let mut file = async_fs_io::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .unwrap();
+    file.write_all(b"abc").await.unwrap();
+    AsyncSeekExt::rewind(&mut file).await.unwrap();
+    let mut bytes = [0; 3];
+    AsyncReadExt::read_exact(&mut file, &mut bytes)
+        .await
+        .unwrap();
+    assert_eq!(&bytes, b"abc");
+    let error = async_fs_io::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .err()
+        .expect("exclusive creation must fail");
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::AlreadyExists));
+    drop(file);
+    root.remove().await.unwrap();
+}

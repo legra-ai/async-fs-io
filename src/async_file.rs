@@ -43,6 +43,14 @@ impl AsyncFile {
     /// All callback I/O executes directly in this job, so a runtime with one
     /// blocking worker cannot deadlock waiting for nested filesystem jobs.
     /// Cancellation does not interrupt an already running native callback.
+    ///
+    /// ```compile_fail
+    /// # async fn example(file: async_fs_io::AsyncFile) {
+    /// let escaped = file.with_blocking_io(|file| {
+    ///     Ok::<_, async_fs_io::FsError>(file)
+    /// }).await;
+    /// # }
+    /// ```
     pub async fn with_blocking_io<T, E>(
         self,
         operation: impl FnOnce(&mut crate::BlockingFile) -> Result<T, E> + Send + 'static,

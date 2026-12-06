@@ -4,6 +4,7 @@
 
 mod async_file;
 mod atomic;
+mod blocking_file;
 mod directory;
 mod error;
 mod file;
@@ -18,6 +19,7 @@ pub use atomic::{
     atomic_write,
     atomic_write_string,
 };
+pub use blocking_file::BlockingFile;
 pub use directory::{
     DirectoryEntry,
     DirectoryEntryKind,

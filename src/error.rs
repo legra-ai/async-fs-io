@@ -37,6 +37,13 @@ impl Operation {
 /// Error from an asynchronous filesystem operation.
 #[derive(Debug, thiserror::Error)]
 pub enum FsError {
+    /// A native file callback panicked or its blocking task was cancelled.
+    #[error("native filesystem task failed: {source}")]
+    BlockingTask {
+        /// Original task failure.
+        #[source]
+        source: tokio::task::JoinError,
+    },
     /// An operating-system error, retaining its kind, code and original source.
     #[error("{operation:?} error: {path}: {source}")]
     Io {

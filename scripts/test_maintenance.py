@@ -19,9 +19,9 @@ class MaintenancePolicyTests(unittest.TestCase):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             self.assertNotRegex(path.read_text(), r'cargo-auto-version-bump.yml|cargo-crate-ci.yml|--auto --rebase')
 
-    def test_preproduction_release_planning_honors_breaking_changes(self):
+    def test_alpha_releases_use_patch_increments_even_for_breaking_changes(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-        self.assertIn('release-bump: conventional', workflow)
+        self.assertIn('release-bump: patch', workflow)
         self.assertIn('breaking-change-bump: minor', workflow)
 
     def test_daily_scoped_maintenance(self):

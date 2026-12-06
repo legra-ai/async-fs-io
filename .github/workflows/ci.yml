@@ -19,7 +19,8 @@ jobs:
     needs: prepare
     uses: legra-ai/github-actions/.github/workflows/cargo-maintenance.yml@3aed29f99e7a6a15dc066ab07ee293b64c65237e
     with:
-      release-bump: conventional
+      # Alpha releases advance only the patch number, including breaking changes.
+      release-bump: patch
       breaking-change-bump: minor
       crate-name: async-fs-io
       kind: library

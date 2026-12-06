@@ -123,3 +123,22 @@ async fn async_file_supports_explicit_options_and_async_seek() {
     drop(file);
     root.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn filesystem_primitives_preserve_metadata_and_strict_removal() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let source = root.path().join("source");
+    async_fs_io::write_bytes(&source, b"abc").await.unwrap();
+    let target = root.path().join("target");
+    assert_eq!(async_fs_io::copy(&source, &target).await.unwrap(), 3);
+    let metadata = async_fs_io::metadata(&target).await.unwrap();
+    assert!(metadata.is_file());
+    assert_eq!(metadata.len(), 3);
+    let missing = root.path().join("missing");
+    let error = async_fs_io::remove_dir_all(&missing).await.unwrap_err();
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::NotFound));
+    async_fs_io::remove_dir_all_if_exists(&missing)
+        .await
+        .unwrap();
+    root.remove().await.unwrap();
+}

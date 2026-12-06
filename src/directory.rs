@@ -120,7 +120,7 @@ pub async fn ensure_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
 }
 
 /// Remove a directory tree if it exists.
-pub async fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), FsError> {
+pub async fn remove_dir_all_if_exists(path: impl AsRef<Path>) -> Result<(), FsError> {
     let path = path.as_ref();
     match tokio::fs::remove_dir_all(path).await {
         Ok(()) => Ok(()),
@@ -141,6 +141,14 @@ pub async fn create_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
 pub async fn remove_dir(path: impl AsRef<Path>) -> Result<(), FsError> {
     let path = path.as_ref();
     tokio::fs::remove_dir(path)
+        .await
+        .map_err(|error| FsError::io(Operation::Directory, path, error))
+}
+
+/// Remove a directory tree, reporting missing paths and other OS errors.
+pub async fn remove_dir_all(path: impl AsRef<Path>) -> Result<(), FsError> {
+    let path = path.as_ref();
+    tokio::fs::remove_dir_all(path)
         .await
         .map_err(|error| FsError::io(Operation::Directory, path, error))
 }

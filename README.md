@@ -86,3 +86,10 @@ creation flags. `create_dir` fails if the path already exists, whereas
 `remove_dir` removes only an empty directory and reports missing paths.
 `AsyncFile` implements Tokio's `AsyncRead`, `AsyncWrite`, and `AsyncSeek` traits
 for streaming adapters without exposing its underlying file descriptor.
+
+`metadata`, `symlink_metadata`, and `AsyncFile::metadata` return the same OS
+metadata type, including file kind and permissions. Reading these already
+captured attributes does not perform filesystem I/O. `copy` preserves OS copy
+semantics, including source permissions, without whole-file buffering.
+`remove_dir_all` reports a missing directory as an error; use
+`remove_dir_all_if_exists` when idempotent cleanup is explicitly intended.

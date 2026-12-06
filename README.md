@@ -16,7 +16,8 @@ The crate provides:
 - streaming directory traversal with one directory entry in flight;
 - atomic writes that stream through a temporary file;
 - explicit asynchronous temporary-directory cleanup;
-- typed filesystem errors with path and operation context.
+- typed filesystem errors retaining OS error kinds, codes, paths and sources;
+- explicit open options, exclusive directory creation, and async seek support.
 
 Large files and directories are never implicitly loaded into memory. Use
 `AsyncFile` or the streaming helpers for unbounded data and use bounded reads
@@ -69,3 +70,19 @@ root and verifies that the consumer's hooks stay unchanged.
 The shared CI pipeline validates packaged tests on Linux, macOS and
 Windows, then publishes only the exact tested revision. See
 `.github/PUBLISH.md` for the single release path.
+
+## Handling filesystem errors
+
+`FsError::Io` retains the original `std::io::Error`, the operation, and the
+path as a `PathBuf`. Use `error.kind()` for portable classification and
+`error.raw_os_error()` only for platform-specific handling. Both return `None`
+for errors without an OS source; do not parse display strings. If cleanup also
+fails, `FsError::Cleanup` retains both errors and classification follows the
+primary failure.
+
+`OpenOptions` supports explicit read/write, append, truncate and exclusive
+creation flags. `create_dir` fails if the path already exists, whereas
+`ensure_dir` creates missing parents and accepts an existing directory.
+`remove_dir` removes only an empty directory and reports missing paths.
+`AsyncFile` implements Tokio's `AsyncRead`, `AsyncWrite`, and `AsyncSeek` traits
+for streaming adapters without exposing its underlying file descriptor.

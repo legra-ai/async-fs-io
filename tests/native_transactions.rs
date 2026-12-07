@@ -63,3 +63,57 @@ async fn explicit_async_release_allows_another_owner() {
     second.release().await.unwrap();
     directory.remove().await.unwrap();
 }
+
+#[test]
+fn native_commit_finishes_after_its_awaiter_is_aborted() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let directory = TempDir::create(std::env::temp_dir()).await.unwrap();
+        let root = directory.path().to_owned();
+        async_fs_io::write_bytes(root.join("stage"), b"new")
+            .await
+            .unwrap();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
+        let (continue_tx, continue_rx) = std::sync::mpsc::channel();
+        let task = tokio::spawn(async move {
+            with_blocking_fs(move |fs| {
+                let lease = fs.acquire_exclusive_lock(root.join("publication.lock"))?;
+                fs.write_new_synced(root.join("request"), b"ticket")?;
+                started_tx.send(()).unwrap();
+                continue_rx.recv().unwrap();
+                fs.rename(root.join("stage"), root.join("published"))?;
+                fs.release_exclusive_lock(lease)?;
+                let _ = finished_tx.send(());
+                Ok::<_, FsError>(())
+            })
+            .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(3), started_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        continue_tx.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), finished_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            async_fs_io::read_bounded(directory.path().join("published"), 3)
+                .await
+                .unwrap(),
+            b"new"
+        );
+        let next = async_fs_io::acquire_exclusive_lock(directory.path().join("publication.lock"))
+            .await
+            .unwrap();
+        next.release().await.unwrap();
+        directory.remove().await.unwrap();
+    });
+}

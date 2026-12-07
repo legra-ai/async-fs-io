@@ -46,6 +46,33 @@ pub async fn acquire_exclusive_lock(path: impl AsRef<Path>) -> Result<ExclusiveL
         .map_err(|error| FsError::io(Operation::Lock, &path, std::io::Error::other(error)))?
 }
 
+/// Wait cooperatively for an exclusive advisory lock.
+///
+/// Each acquisition attempt is non-blocking. Contention yields to Tokio's
+/// timer rather than occupying a filesystem worker, so the current owner can
+/// use that worker to finish or release its lease. Other I/O errors return
+/// immediately. Cancelling the future abandons the wait without retaining a
+/// lease; an application can apply its own timeout with `tokio::time::timeout`.
+pub async fn acquire_exclusive_lock_wait(path: impl AsRef<Path>) -> Result<ExclusiveLock, FsError> {
+    let path = path.as_ref().to_owned();
+    loop {
+        match acquire_exclusive_lock(&path).await {
+            Ok(lock) => return Ok(lock),
+            Err(error) if contended(&error) => {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn contended(error: &FsError) -> bool {
+    error.kind() == Some(std::io::ErrorKind::WouldBlock)
+        || error
+            .raw_os_error()
+            .is_some_and(|code| Some(code) == fs2::lock_contended_error().raw_os_error())
+}
+
 pub(crate) fn acquire_blocking(path: &Path) -> Result<ExclusiveLock, FsError> {
     let file = open_lock_file(path).map_err(|error| FsError::io(Operation::Lock, path, error))?;
     ensure_lock_file_permissions(path);

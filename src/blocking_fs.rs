@@ -1,7 +1,6 @@
 //! Borrowed filesystem capability for synchronous native-library callbacks.
 mod operations;
 
-use std::io::Read;
 use std::path::Path;
 
 use crate::{
@@ -27,23 +26,15 @@ impl BlockingFs {
         max_bytes: usize,
     ) -> Result<Vec<u8>, FsError> {
         let path = path.as_ref();
-        let limit = max_bytes
+        max_bytes
             .checked_add(1)
             .ok_or_else(|| FsError::InvalidRequest("read bound overflow".to_owned()))?;
-        let file = std::fs::File::open(path).map_err(|e| FsError::io(Operation::Read, path, e))?;
-        // bounded: at most the caller's byte limit plus one overflow byte.
-        let mut bytes = Vec::with_capacity(max_bytes.min(64 * 1024));
-        file.take(limit as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|e| FsError::io(Operation::Read, path, e))?;
-        if bytes.len() > max_bytes {
-            return Err(FsError::InvalidRequest(format!(
-                "file {} exceeds the {} byte read bound",
-                path.display(),
-                max_bytes
-            )));
-        }
-        Ok(bytes)
+        let inner = std::fs::File::open(path).map_err(|e| FsError::io(Operation::Read, path, e))?;
+        let mut file = crate::BlockingFile {
+            inner,
+            location: crate::location::FileLocation::Named(path.to_owned()),
+        };
+        file.read_bounded(max_bytes)
     }
 
     /// Read bounded UTF-8 text, retaining invalid-data and OS error context.

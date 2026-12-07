@@ -1,4 +1,6 @@
 //! Borrowed filesystem capability for synchronous native-library callbacks.
+mod operations;
+
 use std::io::Read;
 use std::path::Path;
 
@@ -10,7 +12,8 @@ use crate::{
 /// Filesystem operations available only inside [`with_blocking_fs`].
 ///
 /// The capability cannot be constructed, cloned, or returned by the callback.
-/// Native libraries may borrow it across scoped parallel work, which must join
+/// Native libraries and indivisible publication commits borrow this scope.
+/// Scoped parallel work must join
 /// before the callback returns. Ordinary application I/O uses the async APIs.
 pub struct BlockingFs {
     _private: (),
@@ -61,7 +64,7 @@ impl BlockingFs {
     }
 }
 
-/// Run a synchronous native library with borrowed filesystem access in one job.
+/// Run a native library or indivisible filesystem commit in one blocking job.
 ///
 /// The job runs outside Tokio's async workers. Filesystem callbacks execute
 /// directly in that job instead of waiting for nested blocking jobs. Cancelling

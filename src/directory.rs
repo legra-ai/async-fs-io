@@ -11,7 +11,7 @@ use crate::{
     Operation,
 };
 
-/// The kind of an asynchronously inspected directory entry.
+/// The kind of an inspected directory entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectoryEntryKind {
     /// A regular file.
@@ -34,6 +34,23 @@ pub struct DirectoryEntry {
 }
 
 impl DirectoryEntry {
+    pub(crate) fn from_file_type(
+        name: OsString,
+        path: PathBuf,
+        file_type: std::fs::FileType,
+    ) -> Self {
+        let kind = if file_type.is_file() {
+            DirectoryEntryKind::File
+        } else if file_type.is_dir() {
+            DirectoryEntryKind::Directory
+        } else if file_type.is_symlink() {
+            DirectoryEntryKind::Symlink
+        } else {
+            DirectoryEntryKind::Other
+        };
+        Self { name, path, kind }
+    }
+
     /// Return the entry name without its parent path.
     #[must_use]
     pub fn name(&self) -> &OsString {
@@ -94,20 +111,11 @@ impl DirectoryReader {
             .file_type()
             .await
             .map_err(|error| FsError::io(Operation::Directory, &self.root, error))?;
-        let kind = if file_type.is_file() {
-            DirectoryEntryKind::File
-        } else if file_type.is_dir() {
-            DirectoryEntryKind::Directory
-        } else if file_type.is_symlink() {
-            DirectoryEntryKind::Symlink
-        } else {
-            DirectoryEntryKind::Other
-        };
-        Ok(Some(DirectoryEntry {
-            name: entry.file_name(),
-            path: entry.path(),
-            kind,
-        }))
+        Ok(Some(DirectoryEntry::from_file_type(
+            entry.file_name(),
+            entry.path(),
+            file_type,
+        )))
     }
 }
 

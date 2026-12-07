@@ -15,6 +15,22 @@ use crate::{
 #[derive(Debug)]
 pub struct ExclusiveLock {
     _file: std::fs::File,
+    path: std::path::PathBuf,
+}
+
+impl ExclusiveLock {
+    /// Explicitly unlock and close the descriptor through the async boundary.
+    pub async fn release(self) -> Result<(), FsError> {
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || self.release_blocking())
+            .await
+            .map_err(|error| FsError::io(Operation::Lock, &path, std::io::Error::other(error)))?
+    }
+
+    pub(crate) fn release_blocking(self) -> Result<(), FsError> {
+        fs2::FileExt::unlock(&self._file)
+            .map_err(|error| FsError::io(Operation::Lock, &self.path, error))
+    }
 }
 
 /// Acquire a non-blocking exclusive advisory lock on `path`.
@@ -30,12 +46,15 @@ pub async fn acquire_exclusive_lock(path: impl AsRef<Path>) -> Result<ExclusiveL
         .map_err(|error| FsError::io(Operation::Lock, &path, std::io::Error::other(error)))?
 }
 
-fn acquire_blocking(path: &Path) -> Result<ExclusiveLock, FsError> {
+pub(crate) fn acquire_blocking(path: &Path) -> Result<ExclusiveLock, FsError> {
     let file = open_lock_file(path).map_err(|error| FsError::io(Operation::Lock, path, error))?;
     ensure_lock_file_permissions(path);
     fs2::FileExt::try_lock_exclusive(&file)
         .map_err(|error| FsError::io(Operation::Lock, path, error))?;
-    Ok(ExclusiveLock { _file: file })
+    Ok(ExclusiveLock {
+        _file: file,
+        path: path.to_owned(),
+    })
 }
 
 fn open_lock_file(path: &Path) -> Result<std::fs::File, std::io::Error> {

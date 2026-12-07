@@ -4,6 +4,7 @@
 
 mod async_file;
 mod atomic;
+mod blocking_directory;
 mod blocking_file;
 mod blocking_fs;
 mod directory;
@@ -20,6 +21,7 @@ pub use atomic::{
     atomic_write,
     atomic_write_string,
 };
+pub use blocking_directory::BlockingDirectory;
 pub use blocking_file::BlockingFile;
 pub use blocking_fs::{
     BlockingFs,

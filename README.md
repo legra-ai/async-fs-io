@@ -15,7 +15,7 @@ The crate provides:
 - bounded whole-file reads that require an explicit byte ceiling;
 - streaming directory traversal with one directory entry in flight;
 - atomic writes that stream through a temporary file;
-- explicit asynchronous temporary-directory cleanup;
+- asynchronous temporary-directory cleanup with awaited removal and drop guards;
 - typed filesystem errors retaining OS error kinds, codes, paths and sources;
 - explicit open options, exclusive directory creation, and async seek support.
 
@@ -144,3 +144,13 @@ cancelling its awaiter cannot release the lease halfway through the commit.
 Directory streams borrow the scope and cannot escape it. Explicit native lease
 release reports unlock failures; `ExclusiveLock::release().await` provides the
 same error reporting to ordinary async callers.
+
+## Temporary directory ownership
+
+`TempDir::create(root).await` creates a guard on the current Tokio runtime.
+Await `directory.remove().await` to wait for removal and receive its error.
+Dropping the guard requests asynchronous cleanup on the creating runtime,
+including when the guard is dropped by a native worker or another thread.
+Keep that runtime alive until cleanup completes; await removal before runtime
+shutdown when completion is required. A cancelled removal future leaves the
+cleanup worker running.

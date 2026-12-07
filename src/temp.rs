@@ -11,9 +11,20 @@ use crate::{
     Operation,
 };
 
-/// An asynchronously created temporary directory.
+type DirectoryCleanup = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<Result<(), FsError>>,
+);
+
+/// Temporary directory with asynchronous cleanup.
+///
+/// `remove().await` waits for removal and reports its error. Dropping the guard
+/// requests cleanup on the runtime that created it. Keep that runtime alive
+/// while cleanup finishes; await `remove` before shutting it down for a
+/// completion guarantee.
 pub struct TempDir {
     path: PathBuf,
+    cleanup: Option<DirectoryCleanup>,
 }
 
 impl TempDir {
@@ -27,7 +38,11 @@ impl TempDir {
         tokio::fs::create_dir(&path)
             .await
             .map_err(|error| FsError::io(Operation::Directory, &path, error))?;
-        Ok(Self { path })
+        let cleanup = Self::cleanup_worker(path.clone());
+        Ok(Self {
+            path,
+            cleanup: Some(cleanup),
+        })
     }
 
     /// Return the directory path.
@@ -37,8 +52,67 @@ impl TempDir {
     }
 
     /// Remove the directory and all its contents asynchronously.
-    pub async fn remove(self) -> Result<(), FsError> {
-        crate::directory::remove_dir_all(&self.path).await
+    pub async fn remove(mut self) -> Result<(), FsError> {
+        let (request, completion) = self.cleanup.take().expect("temporary directory cleanup");
+        request.send(()).map_err(|()| {
+            FsError::io(
+                Operation::Directory,
+                &self.path,
+                std::io::Error::other("temporary cleanup worker stopped"),
+            )
+        })?;
+        completion.await.map_err(|error| {
+            FsError::io(
+                Operation::Directory,
+                &self.path,
+                std::io::Error::other(error),
+            )
+        })?
+    }
+
+    fn cleanup_worker(path: PathBuf) -> DirectoryCleanup {
+        let (request, requested) = tokio::sync::oneshot::channel();
+        let (completed, completion) = tokio::sync::oneshot::channel();
+        // Detached cleanup remains on the creating runtime, even when the
+        // guard is later dropped from a native worker or ordinary thread.
+        let _worker = tokio::spawn(async move {
+            // A request or a closed owner channel both end ownership.
+            let _ = requested.await;
+            let result = crate::directory::remove_dir_all(&path).await;
+            if let Err(Err(error)) = completed.send(result) {
+                if error.kind() != Some(std::io::ErrorKind::NotFound) {
+                    eprintln!(
+                        "cannot remove abandoned temporary directory {}: {error}",
+                        path.display()
+                    );
+                }
+            }
+        });
+        (request, completion)
+    }
+}
+
+impl std::fmt::Debug for TempDir {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TempDir")
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        if let Some((request, completion)) = self.cleanup.take() {
+            // Close the receiver first so an unobserved error is reported.
+            drop(completion);
+            if request.send(()).is_err() {
+                eprintln!(
+                    "temporary directory cleanup worker stopped: {}",
+                    self.path.display()
+                );
+            }
+        }
     }
 }
 

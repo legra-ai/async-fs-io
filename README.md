@@ -124,3 +124,14 @@ they do not enqueue nested Tokio filesystem jobs that could exhaust the pool.
 The callback may call `sync_all` before returning. Its borrowed handle cannot
 escape. Cancellation does not stop a callback that is already running, and a
 callback panic returns `FsError::BlockingTask`.
+
+Use `with_blocking_fs` for synchronous native interfaces that request multiple
+files through callbacks (for example a compiler's source and asset resolver).
+The callback borrows a `BlockingFs` capability with explicit bounded byte/text
+reads. The capability cannot escape into an async task or the returned value;
+scoped native parallel work must finish before the callback returns. All reads
+execute directly in that single blocking job. This avoids queuing file I/O
+behind the native library on the same blocking pool.
+
+`FsError` converts to `std::io::Error` for native-library error interfaces,
+preserving the I/O kind and keeping filesystem context as the error source.

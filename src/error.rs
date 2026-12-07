@@ -130,3 +130,9 @@ impl FsError {
         }
     }
 }
+
+impl From<FsError> for std::io::Error {
+    fn from(error: FsError) -> Self {
+        Self::new(error.kind().unwrap_or(std::io::ErrorKind::Other), error)
+    }
+}

@@ -135,3 +135,12 @@ behind the native library on the same blocking pool.
 
 `FsError` converts to `std::io::Error` for native-library error interfaces,
 preserving the I/O kind and keeping filesystem context as the error source.
+
+For indivisible publication commits, the same native scope provides streamed
+`read_dir`, metadata and existence checks, directory creation/removal, rename,
+byte writes, exclusively created synced ticket files, and non-blocking advisory
+leases. Keep ownership validation, promotion, and rollback in one callback so
+cancelling its awaiter cannot release the lease halfway through the commit.
+Directory streams borrow the scope and cannot escape it. Explicit native lease
+release reports unlock failures; `ExclusiveLock::release().await` provides the
+same error reporting to ordinary async callers.

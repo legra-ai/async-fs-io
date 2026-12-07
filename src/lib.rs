@@ -59,6 +59,7 @@ pub use file::{
 pub use lock::{
     ExclusiveLock,
     acquire_exclusive_lock,
+    acquire_exclusive_lock_wait,
 };
 pub use open_options::OpenOptions;
 pub use temp::{

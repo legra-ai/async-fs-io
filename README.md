@@ -110,10 +110,11 @@ semantics, including source permissions, without whole-file buffering.
 
 ## Release policy
 
-Every release increments only the patch number,
-including features and breaking changes. Conventional commits still identify
-breaking changes accurately; those markers do not authorize minor or major
-version increments.
+Automated releases increment only the patch number, including features and
+breaking changes. Conventional commits still identify breaking changes
+accurately, but those markers never trigger a minor or major release on their
+own: whether a change warrants a minor or major version is a manual decision
+by the maintainer.
 
 ### Synchronous native libraries
 

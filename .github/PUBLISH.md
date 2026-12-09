@@ -12,7 +12,7 @@ registry identity and extracted published-package tests pass.
 
 ## Release policy
 
-This repository is in alpha. Every release is a patch release, features and
+Every release is a patch release, features and
 breaking changes included: release planning and preparation both use
 `release-bump: patch`, which caps each releasable change at a patch, so
 releases publish automatically without a release-approval review. Keep

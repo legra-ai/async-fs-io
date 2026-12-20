@@ -13,7 +13,8 @@ use crate::{
     Operation,
 };
 
-/// File view borrowed only within [`crate::AsyncFile::with_blocking_io`].
+/// File view for use inside [`crate::AsyncFile::with_blocking_io`] or
+/// [`crate::with_blocking_fs`].
 ///
 /// Native libraries requiring synchronous I/O use this view on a blocking
 /// worker. It never queues nested Tokio filesystem jobs or exposes a raw file.
@@ -29,6 +30,20 @@ impl BlockingFile {
         self.inner
             .metadata()
             .map_err(|e| self.location.error(Operation::Read, e))
+    }
+
+    /// Duplicate the descriptor for a native library that owns its readers.
+    ///
+    /// Both handles share one file position: seek before each read when they
+    /// are used in turns, and do not use them at the same time.
+    pub fn try_clone(&self) -> Result<Self, FsError> {
+        Ok(Self {
+            inner: self
+                .inner
+                .try_clone()
+                .map_err(|e| self.location.error(Operation::Open, e))?,
+            location: self.location.clone(),
+        })
     }
 
     /// Read remaining bytes from the current position within a byte budget.

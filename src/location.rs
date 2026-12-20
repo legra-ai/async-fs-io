@@ -9,6 +9,7 @@ use crate::{
     Operation,
 };
 
+#[derive(Clone)]
 pub(crate) enum FileLocation {
     Named(PathBuf),
     Anonymous(PathBuf),

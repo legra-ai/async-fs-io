@@ -134,6 +134,13 @@ scoped native parallel work must finish before the callback returns. All reads
 execute directly in that single blocking job. This avoids queuing file I/O
 behind the native library on the same blocking pool.
 
+For larger inputs, `BlockingFs::open` and `BlockingFs::create_new` return owned
+`BlockingFile` handles that stream, for archive extraction and for parsers that
+take ownership of their reader. `BlockingFile::try_clone` duplicates a handle
+for libraries that open several readers on one file; the duplicates share one
+file position. Use these handles only within the native scope and drop them
+before it returns.
+
 `FsError` converts to `std::io::Error` for native-library error interfaces,
 preserving the I/O kind and keeping filesystem context as the error source.
 
@@ -149,6 +156,8 @@ same error reporting to ordinary async callers.
 ## Temporary directory ownership
 
 `TempDir::create(root).await` creates a guard on the current Tokio runtime.
+`TempDir::create_private(root, prefix).await` does the same for a directory with
+a recognizable name that only the current user can enter (mode `0700` on Unix).
 Await `directory.remove().await` to wait for removal and receive its error.
 Dropping the guard requests asynchronous cleanup on the creating runtime,
 including when the guard is dropped by a native worker or another thread.

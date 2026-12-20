@@ -79,3 +79,22 @@ async fn awaited_cleanup_preserves_the_removal_error() {
         matches!(error, FsError::Io { operation: Operation::Directory, path: actual, .. } if actual == path)
     );
 }
+
+#[tokio::test]
+async fn a_private_directory_carries_its_prefix_and_rejects_paths() {
+    let directory = TempDir::create_private(std::env::temp_dir(), "example-")
+        .await
+        .unwrap();
+    let name = directory.path().file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with("example-"), "{name}");
+    let path = directory.path().to_owned();
+    directory.remove().await.unwrap();
+    assert!(!async_fs_io::try_exists(&path).await.unwrap());
+    for prefix in ["../escape-", "nested/"] {
+        let error = TempDir::create_private(std::env::temp_dir(), prefix)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(error, FsError::InvalidRequest(_)), "{error}");
+    }
+}

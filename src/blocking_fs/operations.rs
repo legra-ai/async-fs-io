@@ -7,14 +7,35 @@ use std::path::{
 };
 
 use super::BlockingFs;
+use crate::location::FileLocation;
 use crate::{
     BlockingDirectory,
+    BlockingFile,
     ExclusiveLock,
     FsError,
     Operation,
 };
 
 impl BlockingFs {
+    /// Open an existing file for streaming reads inside this native job.
+    ///
+    /// Unlike [`crate::AsyncFile::with_blocking_io`], this opens any number of
+    /// files in one job and returns an owned handle, for native libraries that
+    /// take ownership of their input.
+    pub fn open(&self, path: impl AsRef<Path>) -> Result<BlockingFile, FsError> {
+        let path = path.as_ref();
+        self.file(path, std::fs::File::open(path))
+    }
+
+    /// Exclusively create a file for streaming writes inside this native job.
+    ///
+    /// An existing path is an error, so extracting untrusted entries never
+    /// overwrites a file or follows a planted symbolic link.
+    pub fn create_new(&self, path: impl AsRef<Path>) -> Result<BlockingFile, FsError> {
+        let path = path.as_ref();
+        self.file(path, std::fs::File::create_new(path))
+    }
+
     /// Resolve a filesystem path inside this native job.
     pub fn canonicalize(&self, path: impl AsRef<Path>) -> Result<PathBuf, FsError> {
         let path = path.as_ref();
@@ -112,6 +133,17 @@ impl BlockingFs {
     /// Explicitly unlock and close a lease inside this job, reporting errors.
     pub fn release_exclusive_lock(&self, lock: ExclusiveLock) -> Result<(), FsError> {
         lock.release_blocking()
+    }
+
+    fn file(
+        &self,
+        path: &Path,
+        opened: std::io::Result<std::fs::File>,
+    ) -> Result<BlockingFile, FsError> {
+        Ok(BlockingFile {
+            inner: self.operation(Operation::Open, path, opened)?,
+            location: FileLocation::Named(path.to_owned()),
+        })
     }
 
     fn operation<T>(

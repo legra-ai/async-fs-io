@@ -193,3 +193,19 @@ fn contextual_io_errors_preserve_the_original_os_code() {
     );
     assert_eq!(error.raw_os_error(), Some(2));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_private_directory_is_closed_to_other_users() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = crate::TempDir::create_private(std::env::temp_dir(), "private-")
+        .await
+        .unwrap();
+    let mode = crate::metadata(directory.path())
+        .await
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    directory.remove().await.unwrap();
+}

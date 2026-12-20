@@ -30,12 +30,40 @@ pub struct TempDir {
 impl TempDir {
     /// Create a uniquely named directory below `root`.
     pub async fn create(root: impl AsRef<Path>) -> Result<Self, FsError> {
-        let root = root.as_ref().to_owned();
-        tokio::fs::create_dir_all(&root)
+        Self::create_in(root.as_ref(), "tmp-", tokio::fs::DirBuilder::new()).await
+    }
+
+    /// Create a uniquely named directory below `root` that only the current
+    /// user can list or enter, named `prefix` and a unique suffix.
+    ///
+    /// Use this for sensitive content below a shared directory such as the
+    /// system's temporary directory. The directory has mode `0700` on Unix and
+    /// inherits the access rules of `root` elsewhere.
+    pub async fn create_private(root: impl AsRef<Path>, prefix: &str) -> Result<Self, FsError> {
+        #[cfg_attr(not(unix), expect(unused_mut, reason = "modes exist on Unix only"))]
+        let mut builder = tokio::fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        Self::create_in(root.as_ref(), prefix, builder).await
+    }
+
+    async fn create_in(
+        root: &Path,
+        prefix: &str,
+        builder: tokio::fs::DirBuilder,
+    ) -> Result<Self, FsError> {
+        let name = format!("{prefix}{}", uuid::Uuid::new_v4());
+        if Path::new(&name).file_name() != Some(name.as_ref()) {
+            return Err(FsError::InvalidRequest(format!(
+                "temporary directory prefix {prefix:?} is not a file name"
+            )));
+        }
+        tokio::fs::create_dir_all(root)
             .await
-            .map_err(|error| FsError::io(Operation::Directory, &root, error))?;
-        let path = root.join(format!("tmp-{}", uuid::Uuid::new_v4()));
-        tokio::fs::create_dir(&path)
+            .map_err(|error| FsError::io(Operation::Directory, root, error))?;
+        let path = root.join(name);
+        builder
+            .create(&path)
             .await
             .map_err(|error| FsError::io(Operation::Directory, &path, error))?;
         let cleanup = Self::cleanup_worker(path.clone());

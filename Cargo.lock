@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "async-fs-io"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "fs2",
  "tempfile",

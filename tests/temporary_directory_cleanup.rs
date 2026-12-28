@@ -8,9 +8,21 @@ use async_fs_io::{
     TempDir,
 };
 
+// Windows can deny a metadata request on a delete-pending directory.
+// Observe its name in the parent without opening or following the entry.
+async fn entry_present(path: &Path) -> bool {
+    let mut parent = tokio::fs::read_dir(path.parent().unwrap()).await.unwrap();
+    while let Some(entry) = parent.next_entry().await.unwrap() {
+        if entry.file_name() == path.file_name().unwrap() {
+            return true;
+        }
+    }
+    false
+}
+
 async fn removed(path: &Path) -> bool {
     let result = tokio::time::timeout(Duration::from_secs(3), async {
-        while async_fs_io::try_exists(path).await.unwrap() {
+        while entry_present(path).await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -97,4 +109,17 @@ async fn a_private_directory_carries_its_prefix_and_rejects_paths() {
             .unwrap();
         assert!(matches!(error, FsError::InvalidRequest(_)), "{error}");
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dangling_entry_is_not_a_removed_directory() {
+    let parent = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let path = parent.path().join("dangling");
+    tokio::fs::symlink(parent.path().join("missing"), &path)
+        .await
+        .unwrap();
+    let observed = entry_present(&path).await;
+    parent.remove().await.unwrap();
+    assert!(observed, "the directory entry was still present");
 }

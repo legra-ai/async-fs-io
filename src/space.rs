@@ -29,8 +29,10 @@ impl FileSystemSpace {
     pub async fn of(path: impl AsRef<Path>) -> Result<Self, FsError> {
         let path = path.as_ref().to_owned();
         with_blocking_fs(move |_| {
-            let stats =
-                fs2::statvfs(&path).map_err(|error| FsError::io(Operation::Read, &path, error))?;
+            // Windows answers for the whole drive, also when the path is missing.
+            let stats = std::fs::metadata(&path)
+                .and_then(|_| fs2::statvfs(&path))
+                .map_err(|error| FsError::io(Operation::Read, &path, error))?;
             Ok(Self {
                 total_bytes: stats.total_space(),
                 available_bytes: stats.available_space(),

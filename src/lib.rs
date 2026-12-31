@@ -13,6 +13,7 @@ mod file;
 mod location;
 mod lock;
 mod open_options;
+mod space;
 mod temp;
 
 pub use async_file::AsyncFile;
@@ -62,6 +63,7 @@ pub use lock::{
     acquire_exclusive_lock_wait,
 };
 pub use open_options::OpenOptions;
+pub use space::FileSystemSpace;
 pub use temp::{
     TempDir,
     TempFile,

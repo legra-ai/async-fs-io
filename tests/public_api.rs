@@ -204,3 +204,22 @@ async fn cancelling_a_spool_consumer_does_not_leave_a_temporary_file() {
     assert!(entries.next().await.unwrap().is_none());
     root.remove().await.unwrap();
 }
+
+#[tokio::test]
+async fn the_space_of_a_filesystem_is_read_through_any_existing_path_on_it() {
+    let root = TempDir::create(std::env::temp_dir()).await.unwrap();
+    let file = root.path().join("file");
+    async_fs_io::write_bytes(&file, b"content").await.unwrap();
+    let space = async_fs_io::FileSystemSpace::of(root.path()).await.unwrap();
+    assert!(space.total_bytes() > 0);
+    assert!(space.available_bytes() <= space.total_bytes());
+    let of_file = async_fs_io::FileSystemSpace::of(&file).await.unwrap();
+    assert_eq!(of_file.total_bytes(), space.total_bytes());
+
+    let missing = root.path().join("missing");
+    let error = async_fs_io::FileSystemSpace::of(&missing)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), Some(std::io::ErrorKind::NotFound));
+    root.remove().await.unwrap();
+}

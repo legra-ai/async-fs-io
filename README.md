@@ -107,6 +107,8 @@ captured attributes does not perform filesystem I/O. `copy` preserves OS copy
 semantics, including source permissions, without whole-file buffering.
 `remove_dir_all` reports a missing directory as an error; use
 `remove_dir_all_if_exists` when idempotent cleanup is explicitly intended.
+`FileSystemSpace::of` reads the size and the free room of the filesystem that
+holds a path, for callers that must leave room for others.
 
 ## Release policy
 

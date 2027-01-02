@@ -76,6 +76,14 @@ pub enum FsError {
         /// Cleanup failure, retained separately from the primary error.
         cleanup: Box<FsError>,
     },
+    /// The last component of the path names something other than a regular
+    /// file: a symbolic link, a directory, a FIFO, a socket, a device, or a
+    /// Windows reparse point. See [`crate::AsyncFile::open_regular`].
+    #[error("not a regular file: {path}")]
+    NotRegularFile {
+        /// The refused path.
+        path: std::path::PathBuf,
+    },
     /// A path could not be resolved before filesystem I/O began.
     #[error("path resolution error: {0}")]
     PathResolution(String),

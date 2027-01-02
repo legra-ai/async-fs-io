@@ -7,10 +7,12 @@ name = "async-fs-io"
 version = "0.2.29"
 dependencies = [
  "fs2",
+ "rustix",
  "tempfile",
  "thiserror",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

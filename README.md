@@ -17,7 +17,10 @@ The crate provides:
 - atomic writes that stream through a temporary file;
 - asynchronous temporary-directory cleanup with awaited removal and drop guards;
 - typed filesystem errors retaining OS error kinds, codes, paths and sources;
-- explicit open options, exclusive directory creation, and async seek support.
+- explicit open options, exclusive directory creation, and async seek support;
+- `AsyncFile::open_regular`, which opens a path only if its last component is a
+  regular file, without following a symbolic link there and without waiting on a
+  FIFO.
 
 Large files and directories are never implicitly loaded into memory. Use
 `AsyncFile` or the streaming helpers for unbounded data and use bounded reads
@@ -109,6 +112,36 @@ semantics, including source permissions, without whole-file buffering.
 `remove_dir_all_if_exists` when idempotent cleanup is explicitly intended.
 `FileSystemSpace::of` reads the size and the free room of the filesystem that
 holds a path, for callers that must leave room for others.
+
+## Opening only a regular file
+
+`AsyncFile::open_regular(path).await` opens an existing file for reading when
+the last component of the path is a regular file. A symbolic link (also a
+dangling one), a directory, a FIFO, a socket, a device, and on Windows every
+reparse point, junctions included, return `FsError::NotRegularFile { path }`. A
+path that doesn't exist returns the usual `FsError::Io` of kind `NotFound`.
+
+The type is read from the opened handle, never from the path: a file that is
+replaced between a look at the path and the open never gives a handle to
+something else. The call never waits for the writer of a FIFO. Use it for paths
+that come from outside, such as entries of a directory that others can write.
+
+On Windows "every reparse point" includes files that look ordinary: a file on
+a volume with data deduplication and a cloud-folder file that shows as a reparse
+point are refused too. A named pipe is opened at the identification level, so
+the server of a pipe on the same computer cannot act with the rights of the
+opening process. For a pipe on another computer Windows ignores this level.
+Refuse network paths (`\\server\...`) yourself if the path comes from outside.
+A file in remote storage is read there and is not moved back to local storage.
+On Unix a path
+that ends in a slash (`file/`, `link/`) returns `FsError::Io`, not
+`FsError::NotRegularFile`; a link is not followed that way either.
+
+Only the last component is protected. Symbolic links in earlier components are
+followed as in `AsyncFile::open`; resolving a whole path without any link is
+outside this function. Opening a device or a Windows named pipe in order to
+refuse it can be seen by its other side. The API documentation of
+`AsyncFile::open_regular` names the flags per platform and their sources.
 
 ## Release policy
 

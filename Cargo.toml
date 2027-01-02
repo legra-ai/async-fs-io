@@ -21,8 +21,19 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "test-util", "process"] }
+
+# A real named pipe and the level its server gets, for the `open_regular` tests.
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "1", features = ["net"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [lints.rust]
 missing_docs = "deny"

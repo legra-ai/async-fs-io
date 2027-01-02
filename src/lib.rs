@@ -13,6 +13,7 @@ mod file;
 mod location;
 mod lock;
 mod open_options;
+mod regular_file;
 mod space;
 mod temp;
 

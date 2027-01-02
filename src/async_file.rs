@@ -105,6 +105,84 @@ impl AsyncFile {
         Ok(Self::from_inner(inner, path))
     }
 
+    /// Open an existing file for reading, only if it is a regular file.
+    ///
+    /// The last component of `path` is never followed when it is a symbolic
+    /// link, and the call never waits for the other end of a FIFO. The file
+    /// type is read from the opened handle, never from the path, so replacing
+    /// the file between a look and the open cannot yield a handle to anything
+    /// but a regular file.
+    ///
+    /// A symbolic link (also a dangling one or one to a regular file), a
+    /// directory, a FIFO, a socket, a device, and on Windows every reparse
+    /// point (file or directory symbolic link, junction, any other tag) are
+    /// refused with [`FsError::NotRegularFile`]. A path that does not exist is
+    /// the usual [`FsError::Io`] with [`std::io::ErrorKind::NotFound`].
+    ///
+    /// Only the last component is protected. Symbolic links in earlier
+    /// components are followed as in [`AsyncFile::open`]; an open that allows
+    /// no link anywhere in the path (`openat2` with `RESOLVE_NO_SYMLINKS`) is
+    /// not what this function does. A refused device or Windows named pipe is
+    /// opened and closed again, which the other side can see.
+    ///
+    /// # Platform behavior
+    ///
+    /// Unix opens with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY |
+    /// O_CLOEXEC` and then reads the type with `fstat`.
+    /// [open(2)](https://man7.org/linux/man-pages/man2/open.2.html) fails with
+    /// `ELOOP` when "the trailing component (i.e., basename) of path is a
+    /// symbolic link" and adds that "symbolic links in earlier components of
+    /// the pathname will still be followed".
+    /// [POSIX `open`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html)
+    /// rules that for a FIFO with `O_NONBLOCK` set "an open() for reading-only
+    /// shall return without delay". `O_NONBLOCK` is cleared again on the
+    /// admitted handle: open(2) says the flag "has no effect for regular
+    /// files", and also that "applications should not depend upon blocking
+    /// behavior when specifying this flag for regular files".
+    ///
+    /// Windows opens with `FILE_FLAG_OPEN_REPARSE_POINT` and without
+    /// `FILE_FLAG_BACKUP_SEMANTICS`, then requires `GetFileType` to report
+    /// `FILE_TYPE_DISK` and the handle's attributes to carry neither
+    /// `FILE_ATTRIBUTE_REPARSE_POINT` nor `FILE_ATTRIBUTE_DIRECTORY`.
+    /// [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+    /// states that with the first flag "normal reparse point processing will
+    /// not occur" and "the handle returned is a handle to the symbolic link",
+    /// and of the second that "you must set this flag to obtain a handle to a
+    /// directory", so a directory and a link or junction to one fail to open.
+    /// The open also asks for the `SECURITY_IDENTIFICATION` level, because the
+    /// path can name a pipe, which is refused only after the open: the
+    /// [standard library](https://doc.rust-lang.org/std/os/windows/fs/trait.OpenOptionsExt.html#tymethod.security_qos_flags)
+    /// warns that otherwise "a malicious program can gain the elevated
+    /// privileges of a privileged Rust process", and at this
+    /// [impersonation level](https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels)
+    /// the server "can get the identity and privileges of the client, but
+    /// cannot impersonate the client". That holds for the server of a pipe on
+    /// the same computer. For a pipe on another computer Windows ignores this
+    /// level. Refuse network paths (`\\server\...`) yourself if the path comes
+    /// from outside. The flag that carries the level has the value of
+    /// `FILE_FLAG_OPEN_NO_RECALL`, so a file in remote storage is read there
+    /// and is not moved back to local storage.
+    ///
+    /// Every reparse point includes files that look ordinary: a file on a
+    /// volume with data deduplication, and a file of a cloud folder that shows
+    /// as a reparse point, are refused too. On Unix a path that ends in a
+    /// slash, such as `file/` or `link/`, is an [`FsError::Io`] from the
+    /// operating system and not [`FsError::NotRegularFile`]; a link is not
+    /// followed that way either.
+    ///
+    /// # Errors
+    ///
+    /// [`FsError::NotRegularFile`] as described above; [`FsError::Io`] with
+    /// [`Operation::Open`] for every other operating-system failure. When the
+    /// open itself fails, the choice between these two errors looks at the
+    /// path, so a file replaced at that moment can be reported either way. No
+    /// handle is returned in either case.
+    pub async fn open_regular(path: impl AsRef<Path>) -> Result<Self, FsError> {
+        crate::regular_file::RegularFileOpen::new(path.as_ref())
+            .open()
+            .await
+    }
+
     /// Open an existing file, returning `None` when it does not exist.
     pub async fn open_if_exists(path: impl AsRef<Path>) -> Result<Option<Self>, FsError> {
         let path = path.as_ref().to_owned();

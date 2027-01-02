@@ -149,6 +149,69 @@ fn a_device_is_refused() {
     });
 }
 
+/// `link/` and `link/.` ask for a directory. A link to a regular file is not
+/// followed that way: the operating system's own error comes back.
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_does_not_follow_a_link_to_a_regular_file() {
+    run_bounded(TEST_LIMIT, async {
+        let fixture = Fixture::create().await;
+        let target = fixture.regular("target", b"content").await;
+        let link = fixture.file_link("link", &target).await;
+        for entry in [&link, &target] {
+            for suffix in ["/", "/."] {
+                let mut path = entry.clone().into_os_string();
+                path.push(suffix);
+                let error = open_in_time(std::path::Path::new(&path))
+                    .await
+                    .err()
+                    .unwrap();
+                assert!(matches!(error, FsError::Io { .. }), "{path:?}: {error}");
+                assert_eq!(error.kind(), Some(std::io::ErrorKind::NotADirectory));
+            }
+        }
+        fixture.remove().await;
+    });
+}
+
+/// With a slash at the end a link to a directory gives the directory, and
+/// the check on the handle refuses it.
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_on_a_link_to_a_directory_is_refused() {
+    run_bounded(TEST_LIMIT, async {
+        let fixture = Fixture::create().await;
+        let directory = fixture.directory("directory").await;
+        let link = fixture.directory_link("link", &directory).await;
+        for suffix in ["/", "/."] {
+            let mut path = link.clone().into_os_string();
+            path.push(suffix);
+            assert_refused(std::path::Path::new(&path)).await;
+        }
+        fixture.remove().await;
+    });
+}
+
+/// A pipe whose server waits for a client is refused at once. `NUL` is a
+/// device, so the pipe has its own test.
+#[cfg(windows)]
+#[test]
+fn a_named_pipe_with_a_waiting_server_is_refused() {
+    run_bounded(TEST_LIMIT, async {
+        let name = format!(r"\\.\pipe\async-fs-io-open-regular-{}", std::process::id());
+        let server = tokio::net::windows::named_pipe::ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&name)
+            .unwrap();
+        let waiting = tokio::spawn(async move { server.connect().await });
+        assert_refused(std::path::Path::new(&name)).await;
+        // The server saw the client come and go, or go before it looked.
+        let _ = tokio::time::timeout(regular_file::OPEN_LIMIT, waiting)
+            .await
+            .expect("the server must see the client");
+    });
+}
+
 #[cfg(windows)]
 #[test]
 fn a_junction_is_refused() {

@@ -30,6 +30,11 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "test-util", "process"] }
 
+# A real named pipe and the level its server gets, for the `open_regular` tests.
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "1", features = ["net"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_Threading"] }
+
 [lints.rust]
 missing_docs = "deny"
 

@@ -126,6 +126,13 @@ replaced between a look at the path and the open never gives a handle to
 something else. The call never waits for the writer of a FIFO. Use it for paths
 that come from outside, such as entries of a directory that others can write.
 
+On Windows "every reparse point" includes files that look ordinary: a file on
+a volume with data deduplication and a cloud-folder file that shows as a reparse
+point are refused too. A named pipe is opened at the identification level, so
+its server cannot act with the rights of the opening process. On Unix a path
+that ends in a slash (`file/`, `link/`) returns `FsError::Io`, not
+`FsError::NotRegularFile`; a link is not followed that way either.
+
 Only the last component is protected. Symbolic links in earlier components are
 followed as in `AsyncFile::open`; resolving a whole path without any link is
 outside this function. Opening a device or a Windows named pipe in order to

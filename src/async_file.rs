@@ -149,6 +149,21 @@ impl AsyncFile {
     /// not occur" and "the handle returned is a handle to the symbolic link",
     /// and of the second that "you must set this flag to obtain a handle to a
     /// directory", so a directory and a link or junction to one fail to open.
+    /// The open also asks for the `SECURITY_IDENTIFICATION` level, because the
+    /// path can name a pipe, which is refused only after the open: the
+    /// [standard library](https://doc.rust-lang.org/std/os/windows/fs/trait.OpenOptionsExt.html#tymethod.security_qos_flags)
+    /// warns that otherwise "a malicious program can gain the elevated
+    /// privileges of a privileged Rust process", and at this
+    /// [impersonation level](https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels)
+    /// the server "can get the identity and privileges of the client, but
+    /// cannot impersonate the client".
+    ///
+    /// Every reparse point includes files that look ordinary: a file on a
+    /// volume with data deduplication, and a file of a cloud folder that shows
+    /// as a reparse point, are refused too. On Unix a path that ends in a
+    /// slash, such as `file/` or `link/`, is an [`FsError::Io`] from the
+    /// operating system and not [`FsError::NotRegularFile`]; a link is not
+    /// followed that way either.
     ///
     /// # Errors
     ///

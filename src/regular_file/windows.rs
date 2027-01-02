@@ -17,6 +17,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_TYPE_DISK,
     GetFileType,
+    SECURITY_IDENTIFICATION,
 };
 
 use super::RegularFileOpen;
@@ -30,10 +31,18 @@ impl RegularFileOpen {
     /// Open the last component itself. Without `FILE_FLAG_BACKUP_SEMANTICS`
     /// a directory, and a link or junction to one, fail to open, and no
     /// backup privilege overrides the file's security checks.
+    ///
+    /// The path can name a pipe, which is refused only after this open. The
+    /// identification level lets the pipe's server see who opened it but not
+    /// act with the rights of this process. The standard library adds
+    /// `SECURITY_SQOS_PRESENT`, which has the value of
+    /// `FILE_FLAG_OPEN_NO_RECALL`: a file in remote storage is read from
+    /// there and is not moved back to local storage.
     pub(super) fn open_handle(&self) -> io::Result<File> {
         OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
             .open(&self.path)
     }
 
@@ -51,3 +60,6 @@ impl RegularFileOpen {
         Ok((attributes & Self::REFUSED_ATTRIBUTES == 0).then_some(file))
     }
 }
+
+#[cfg(test)]
+mod tests;

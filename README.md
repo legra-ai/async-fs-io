@@ -129,7 +129,11 @@ that come from outside, such as entries of a directory that others can write.
 On Windows "every reparse point" includes files that look ordinary: a file on
 a volume with data deduplication and a cloud-folder file that shows as a reparse
 point are refused too. A named pipe is opened at the identification level, so
-its server cannot act with the rights of the opening process. On Unix a path
+the server of a pipe on the same computer cannot act with the rights of the
+opening process. For a pipe on another computer Windows ignores this level.
+Refuse network paths (`\\server\...`) yourself if the path comes from outside.
+A file in remote storage is read there and is not moved back to local storage.
+On Unix a path
 that ends in a slash (`file/`, `link/`) returns `FsError::Io`, not
 `FsError::NotRegularFile`; a link is not followed that way either.
 

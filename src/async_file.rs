@@ -156,7 +156,12 @@ impl AsyncFile {
     /// privileges of a privileged Rust process", and at this
     /// [impersonation level](https://learn.microsoft.com/en-us/windows/win32/secauthz/impersonation-levels)
     /// the server "can get the identity and privileges of the client, but
-    /// cannot impersonate the client".
+    /// cannot impersonate the client". That holds for the server of a pipe on
+    /// the same computer. For a pipe on another computer Windows ignores this
+    /// level. Refuse network paths (`\\server\...`) yourself if the path comes
+    /// from outside. The flag that carries the level has the value of
+    /// `FILE_FLAG_OPEN_NO_RECALL`, so a file in remote storage is read there
+    /// and is not moved back to local storage.
     ///
     /// Every reparse point includes files that look ordinary: a file on a
     /// volume with data deduplication, and a file of a cloud folder that shows

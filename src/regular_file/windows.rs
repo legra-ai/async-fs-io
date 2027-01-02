@@ -33,8 +33,10 @@ impl RegularFileOpen {
     /// backup privilege overrides the file's security checks.
     ///
     /// The path can name a pipe, which is refused only after this open. The
-    /// identification level lets the pipe's server see who opened it but not
-    /// act with the rights of this process. The standard library adds
+    /// identification level lets the server of a pipe on the same computer
+    /// see who opened it but not act with the rights of this process; for a
+    /// pipe on another computer Windows ignores the level. The standard
+    /// library adds
     /// `SECURITY_SQOS_PRESENT`, which has the value of
     /// `FILE_FLAG_OPEN_NO_RECALL`: a file in remote storage is read from
     /// there and is not moved back to local storage.

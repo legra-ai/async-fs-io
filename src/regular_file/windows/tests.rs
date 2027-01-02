@@ -4,10 +4,14 @@ use std::fs::{
     File,
     OpenOptions,
 };
-use std::io;
+use std::io::{
+    self,
+    Write as _,
+};
 use std::os::windows::io::AsRawHandle as _;
 use std::path::Path;
 
+use tokio::io::AsyncReadExt as _;
 use tokio::net::windows::named_pipe::{
     NamedPipeServer,
     ServerOptions,
@@ -116,12 +120,26 @@ async fn the_server_of_a_pipe_cannot_act_as_the_opening_process() {
 }
 
 /// The control: an ordinary open gives the server the impersonation level.
+/// Windows lets a server use that level only after it has read from the
+/// pipe, so this client writes one byte.
 #[tokio::test]
 async fn an_ordinary_open_lets_the_server_of_a_pipe_impersonate() {
-    let pipe = Pipe::create("impersonation");
-    let (client, level) = pipe
-        .level_for(OpenOptions::new().read(true).open(pipe.path()))
-        .await;
-    assert_eq!(level, SecurityImpersonation);
+    let mut pipe = Pipe::create("impersonation");
+    let mut client = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(pipe.path())
+        .expect("the client end opens");
+    pipe.server
+        .connect()
+        .await
+        .expect("the server sees the client");
+    client.write_all(b"x").expect("the client writes");
+    let mut byte = [0_u8; 1];
+    pipe.server
+        .read_exact(&mut byte)
+        .await
+        .expect("the server reads");
+    assert_eq!(pipe.level_of_client().unwrap(), SecurityImpersonation);
     drop(client);
 }
